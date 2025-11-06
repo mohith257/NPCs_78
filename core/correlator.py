@@ -10,6 +10,9 @@ from core.scorer import ThreatScorer
 from api.abuseipdb import AbuseIPDBClient
 from api.virustotal import VirusTotalClient
 from api.ipapi import IPAPIClient  # Free API, no key needed!
+from api.ipqualityscore import IPQualityScoreClient
+from api.shodan import ShodanClient
+from mitre.intelligence_correlator import ThreatIntelligenceCorrelator
 from utils.cache import cache_manager
 
 class ThreatCorrelator:
@@ -28,10 +31,15 @@ class ThreatCorrelator:
         self.abuseipdb = AbuseIPDBClient(config.get('ABUSEIPDB_API_KEY', ''))
         self.virustotal = VirusTotalClient(config.get('VIRUSTOTAL_API_KEY', ''))
         self.ipapi = IPAPIClient()  # Free API, no key needed!
+        self.ipqualityscore = IPQualityScoreClient(config.get('IPQUALITYSCORE_API_KEY', ''))
+        self.shodan = ShodanClient(config.get('SHODAN_API_KEY', ''))
         
         # Initialize normalizer and scorer
         self.normalizer = DataNormalizer()
         self.scorer = ThreatScorer(config.get('SCORING_WEIGHTS', {}))
+        
+        # Initialize threat intelligence correlator
+        self.threat_intel_correlator = ThreatIntelligenceCorrelator()
         
         self.config = config
     
@@ -65,6 +73,7 @@ class ThreatCorrelator:
                 profile.reports_count = cached_dict.get('reports_count', 0)
                 profile.last_reported = cached_dict.get('last_reported')
                 profile.timestamp = cached_dict.get('timestamp')
+                profile.mitre_intelligence = cached_dict.get('mitre_intelligence', {})  # CRITICAL FIX!
                 return profile
         
         # Create new threat profile
@@ -81,6 +90,14 @@ class ThreatCorrelator:
         
         # Calculate threat scores
         self.scorer.score_profile(profile)
+        
+        # Get MITRE ATT&CK threat intelligence (law enforcement context)
+        try:
+            threat_intel = self.threat_intel_correlator.analyze_ip(ip_address)
+            profile.mitre_intelligence = threat_intel
+        except Exception as e:
+            print(f"Threat intelligence error: {e}")
+            profile.mitre_intelligence = {'found': False}
         
         # Cache the results
         if use_cache:
@@ -101,11 +118,13 @@ class ThreatCorrelator:
         responses = {}
         
         # Use ThreadPoolExecutor for concurrent API calls
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
             # Submit all API calls
             future_abuseipdb = executor.submit(self.abuseipdb.check_ip, ip_address)
             future_virustotal = executor.submit(self.virustotal.check_ip, ip_address)
             future_ipapi = executor.submit(self.ipapi.check_ip, ip_address)
+            future_ipqs = executor.submit(self.ipqualityscore.check_ip, ip_address)
+            future_shodan = executor.submit(self.shodan.check_ip, ip_address)
             
             # Gather results
             try:
@@ -125,6 +144,18 @@ class ThreatCorrelator:
             except Exception as e:
                 print(f"IP-API error: {e}")
                 responses['ipapi'] = None
+            
+            try:
+                responses['ipqualityscore'] = future_ipqs.result(timeout=self.config.get('API_TIMEOUT', 10))
+            except Exception as e:
+                print(f"IPQualityScore error: {e}")
+                responses['ipqualityscore'] = None
+            
+            try:
+                responses['shodan'] = future_shodan.result(timeout=self.config.get('API_TIMEOUT', 10))
+            except Exception as e:
+                print(f"Shodan error: {e}")
+                responses['shodan'] = None
         
         return responses
     
@@ -148,6 +179,12 @@ class ThreatCorrelator:
         
         if api_responses.get('ipapi'):
             parsed['ipapi'] = self.ipapi.parse_response(api_responses['ipapi'])
+        
+        if api_responses.get('ipqualityscore'):
+            parsed['ipqualityscore'] = api_responses['ipqualityscore']  # Already parsed
+        
+        if api_responses.get('shodan'):
+            parsed['shodan'] = api_responses['shodan']  # Already parsed
         
         return parsed
     

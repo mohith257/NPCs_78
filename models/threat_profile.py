@@ -68,6 +68,9 @@ class ThreatProfile:
         self.reports_count = 0
         self.last_reported = None
         
+        # MITRE ATT&CK Threat Intelligence
+        self.mitre_intelligence = {}
+        
     def add_source_data(self, source_name: str, data: Dict):
         """Add raw data from a threat intelligence source"""
         self.sources[source_name] = data
@@ -121,7 +124,9 @@ class ThreatProfile:
             'reports_count': self.reports_count,
             'last_reported': self.last_reported,
             'ports': self.ports,
-            'services': self.services
+            'services': self.services,
+            'vulnerabilities': self.vulnerabilities,
+            'mitre_intelligence': self.mitre_intelligence
         }
         
     def get_summary(self) -> Dict:

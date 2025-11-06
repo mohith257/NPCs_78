@@ -37,11 +37,12 @@ class Config:
     
     # Threat Scoring Weights
     SCORING_WEIGHTS = {
-        'abuseipdb': 0.40,
-        'virustotal': 0.35,
-        'ipapi': 0.25,
-        'greynoise': 0.00,
-        'shodan': 0.00
+        'abuseipdb': 0.30,      # 30%
+        'virustotal': 0.25,      # 25%
+        'ipqualityscore': 0.20,  # 20%
+        'shodan': 0.15,          # 15%
+        'ipapi': 0.10,           # 10%
+        'greynoise': 0.00
     }
     
     # Risk Level Thresholds

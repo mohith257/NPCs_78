@@ -1,0 +1,597 @@
+"""
+PDF Report Generator for TICE
+Creates professional threat intelligence reports in PDF format
+"""
+from reportlab.lib.pagesizes import letter, A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.lib import colors
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+from reportlab.platypus import Image as RLImage
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT, TA_JUSTIFY
+from io import BytesIO
+from datetime import datetime
+
+
+class PDFReportGenerator:
+    """Generate professional PDF reports for threat intelligence analysis"""
+    
+    def __init__(self):
+        self.styles = getSampleStyleSheet()
+        self._setup_custom_styles()
+    
+    def _setup_custom_styles(self):
+        """Setup custom paragraph styles for the report"""
+        # Title style
+        self.styles.add(ParagraphStyle(
+            name='CustomTitle',
+            parent=self.styles['Heading1'],
+            fontSize=24,
+            textColor=colors.HexColor('#1a1a1a'),
+            spaceAfter=30,
+            alignment=TA_CENTER,
+            fontName='Helvetica-Bold'
+        ))
+        
+        # Heading style
+        self.styles.add(ParagraphStyle(
+            name='CustomHeading',
+            parent=self.styles['Heading2'],
+            fontSize=16,
+            textColor=colors.HexColor('#2c3e50'),
+            spaceAfter=12,
+            spaceBefore=12,
+            fontName='Helvetica-Bold'
+        ))
+        
+        # Subheading style
+        self.styles.add(ParagraphStyle(
+            name='CustomSubHeading',
+            parent=self.styles['Heading3'],
+            fontSize=12,
+            textColor=colors.HexColor('#34495e'),
+            spaceAfter=6,
+            spaceBefore=6,
+            fontName='Helvetica-Bold'
+        ))
+        
+        # Info style
+        self.styles.add(ParagraphStyle(
+            name='InfoText',
+            parent=self.styles['Normal'],
+            fontSize=10,
+            textColor=colors.HexColor('#555555'),
+            spaceAfter=6
+        ))
+        
+        # Risk level styles
+        for level, color in [
+            ('Critical', '#dc3545'),
+            ('High', '#fd7e14'),
+            ('Medium', '#ffc107'),
+            ('Low', '#28a745'),
+            ('Benign', '#20c997')
+        ]:
+            self.styles.add(ParagraphStyle(
+                name=f'Risk{level}',
+                parent=self.styles['Normal'],
+                fontSize=14,
+                textColor=colors.HexColor(color),
+                fontName='Helvetica-Bold',
+                alignment=TA_CENTER
+            ))
+    
+    def _get_risk_color(self, risk_level):
+        """Get color based on risk level"""
+        colors_map = {
+            'critical': colors.HexColor('#dc3545'),
+            'high': colors.HexColor('#fd7e14'),
+            'medium': colors.HexColor('#ffc107'),
+            'low': colors.HexColor('#28a745'),
+            'benign': colors.HexColor('#20c997')
+        }
+        return colors_map.get(risk_level.lower(), colors.grey)
+    
+    def generate_report(self, profile_data):
+        """
+        Generate PDF report from threat profile data
+        
+        Args:
+            profile_data: Dictionary containing threat intelligence data
+        
+        Returns:
+            BytesIO object containing the PDF
+        """
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter,
+                              rightMargin=72, leftMargin=72,
+                              topMargin=72, bottomMargin=18)
+        
+        # Container for the 'Flowable' objects
+        elements = []
+        
+        # Add title
+        elements.append(Paragraph("🛡️ TICE Threat Intelligence Report", self.styles['CustomTitle']))
+        elements.append(Spacer(1, 12))
+        
+        # Add metadata
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        elements.append(Paragraph(f"<b>Generated:</b> {timestamp}", self.styles['InfoText']))
+        elements.append(Paragraph(f"<b>IP Address:</b> {profile_data.get('ip_address', 'N/A')}", self.styles['InfoText']))
+        elements.append(Spacer(1, 20))
+        
+        # Executive Summary
+        elements.append(Paragraph("Executive Summary", self.styles['CustomHeading']))
+        
+        threat_score = profile_data.get('threat_score', 0)
+        risk_level = profile_data.get('risk_level', 'Unknown').title()
+        is_malicious = profile_data.get('is_malicious', False)
+        confidence = profile_data.get('confidence', 0)
+        
+        # Summary table
+        summary_data = [
+            ['Metric', 'Value'],
+            ['Threat Score', f"{threat_score}/100"],
+            ['Risk Level', risk_level],
+            ['Classification', 'MALICIOUS' if is_malicious else 'BENIGN'],
+            ['Confidence', f"{confidence}%"]
+        ]
+        
+        summary_table = Table(summary_data, colWidths=[3*inch, 3*inch])
+        summary_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2c3e50')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 12),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+            ('BACKGROUND', (1, 3), (1, 3), 
+             colors.HexColor('#dc3545') if is_malicious else colors.HexColor('#28a745')),
+            ('TEXTCOLOR', (1, 3), (1, 3), colors.whitesmoke),
+        ]))
+        
+        elements.append(summary_table)
+        elements.append(Spacer(1, 20))
+        
+        # Geolocation Information
+        geolocation = profile_data.get('geolocation', {})
+        if geolocation:
+            elements.append(Paragraph("Geographic Information", self.styles['CustomHeading']))
+            
+            geo_data = [
+                ['Field', 'Value'],
+                ['Country', geolocation.get('country', 'Unknown')],
+                ['Region', geolocation.get('region', 'Unknown')],
+                ['City', geolocation.get('city', 'Unknown')],
+                ['ISP', geolocation.get('isp', 'Unknown')],
+                ['Organization', geolocation.get('org', 'Unknown')],
+            ]
+            
+            geo_table = Table(geo_data, colWidths=[2*inch, 4*inch])
+            geo_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#34495e')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.lightgrey),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+            ]))
+            
+            elements.append(geo_table)
+            elements.append(Spacer(1, 20))
+        
+        # Network Information
+        network_info = profile_data.get('network_info', {})
+        if network_info:
+            elements.append(Paragraph("Network Indicators", self.styles['CustomHeading']))
+            
+            indicators = []
+            if network_info.get('is_vpn'):
+                indicators.append('VPN Detected')
+            if network_info.get('is_proxy'):
+                indicators.append('Proxy Detected')
+            if network_info.get('is_tor'):
+                indicators.append('Tor Network')
+            if network_info.get('is_hosting'):
+                indicators.append('Hosting Provider')
+            if network_info.get('is_bot'):
+                indicators.append('Bot Activity')
+            
+            if indicators:
+                elements.append(Paragraph(
+                    f"<b>Detected:</b> {', '.join(indicators)}", 
+                    self.styles['InfoText']
+                ))
+            else:
+                elements.append(Paragraph(
+                    "<b>Status:</b> No suspicious network indicators detected", 
+                    self.styles['InfoText']
+                ))
+            
+            elements.append(Spacer(1, 20))
+        
+        # Threat Categories
+        categories = profile_data.get('categories', [])
+        if categories:
+            elements.append(Paragraph("Threat Categories", self.styles['CustomHeading']))
+            
+            cat_data = [['Category', 'Severity']]
+            for cat in categories[:10]:  # Limit to top 10
+                # Handle both string and dict formats
+                if isinstance(cat, dict):
+                    cat_name = cat.get('name', 'Unknown')
+                    cat_severity = cat.get('severity', 'Unknown').upper()
+                else:
+                    cat_name = str(cat)
+                    cat_severity = 'MEDIUM'
+                
+                cat_data.append([cat_name, cat_severity])
+            
+            cat_table = Table(cat_data, colWidths=[4*inch, 2*inch])
+            cat_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e74c3c')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#ffe6e6')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ]))
+            
+            elements.append(cat_table)
+            elements.append(Spacer(1, 20))
+        
+        # Data Sources
+        sources = profile_data.get('sources', {})
+        source_scores = profile_data.get('source_scores', {})
+        
+        if sources:
+            elements.append(Paragraph("Intelligence Sources", self.styles['CustomHeading']))
+            
+            source_data = [['Source', 'Status', 'Data Received']]
+            
+            # Handle both dict and list formats
+            if isinstance(sources, dict):
+                for source_name, source_info in sources.items():
+                    status = '✓ Active' if source_info else '✗ No Data'
+                    # Check if we got actual data or just a marker
+                    has_data = 'Yes' if (isinstance(source_info, dict) and source_info) else 'No'
+                    source_data.append([
+                        source_name.upper(),
+                        status,
+                        has_data
+                    ])
+            else:
+                # List format (legacy)
+                for source in sources:
+                    source_data.append([
+                        source.get('name', 'Unknown').upper(),
+                        '✓ Active' if source.get('queried') else '✗ Inactive',
+                        'Yes' if source.get('queried') else 'No'
+                    ])
+            
+            source_table = Table(source_data, colWidths=[2.5*inch, 2*inch, 1.5*inch])
+            source_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#3498db')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#d6eaf8')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ]))
+            
+            elements.append(source_table)
+            elements.append(Spacer(1, 20))
+        
+        # Open Ports (if available)
+        ports = profile_data.get('ports', [])
+        if ports:
+            elements.append(Paragraph("Open Ports & Services", self.styles['CustomHeading']))
+            
+            port_data = [['Port', 'Service', 'Product']]
+            for port_info in ports[:15]:  # Limit to 15 ports
+                port_data.append([
+                    str(port_info.get('port', 'N/A')),
+                    port_info.get('service', 'Unknown'),
+                    port_info.get('product', 'N/A')
+                ])
+            
+            port_table = Table(port_data, colWidths=[1.5*inch, 2.5*inch, 2*inch])
+            port_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#9b59b6')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#ebdef0')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ]))
+            
+            elements.append(port_table)
+            elements.append(Spacer(1, 20))
+        
+        # Vulnerabilities (if available)
+        vulnerabilities = profile_data.get('vulnerabilities', [])
+        if vulnerabilities:
+            elements.append(Paragraph("Known Vulnerabilities", self.styles['CustomHeading']))
+            
+            vuln_data = [['CVE ID', 'Summary']]
+            for vuln in vulnerabilities[:10]:  # Limit to 10 vulnerabilities
+                cve = vuln if isinstance(vuln, str) else vuln.get('cve', 'Unknown')
+                summary = vuln.get('summary', 'No details available')[:80] if isinstance(vuln, dict) else 'CVE detected'
+                vuln_data.append([cve, summary])
+            
+            vuln_table = Table(vuln_data, colWidths=[2*inch, 4*inch])
+            vuln_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e74c3c')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#fadbd8')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ]))
+            
+            elements.append(vuln_table)
+            elements.append(Spacer(1, 20))
+        
+        # ML Prediction (if available)
+        ml_prediction = profile_data.get('ml_prediction', {})
+        if ml_prediction.get('available'):
+            elements.append(Paragraph("Machine Learning Analysis", self.styles['CustomHeading']))
+            
+            ml_data = [
+                ['Metric', 'Value'],
+                ['ML Threat Score', f"{ml_prediction.get('predicted_threat_score', 0)}/100"],
+                ['ML Classification', 'MALICIOUS' if ml_prediction.get('is_malicious') else 'BENIGN'],
+                ['Model Confidence', f"{ml_prediction.get('confidence', 0)}%"],
+                ['Agreement with APIs', 'YES' if ml_prediction.get('is_malicious') == is_malicious else 'NO']
+            ]
+            
+            ml_table = Table(ml_data, colWidths=[3*inch, 3*inch])
+            ml_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#16a085')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#d5f4e6')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+            ]))
+            
+            elements.append(ml_table)
+            elements.append(Spacer(1, 20))
+        
+        # MITRE ATT&CK Threat Intelligence (Law Enforcement Context)
+        mitre_intel = profile_data.get('mitre_intelligence', {})
+        if mitre_intel.get('found'):
+            elements.append(PageBreak())  # New page for threat intelligence
+            elements.append(Paragraph("🎯 MITRE ATT&CK Threat Intelligence", self.styles['CustomHeading']))
+            elements.append(Paragraph(
+                "<i>Historical attack context for law enforcement investigations</i>",
+                ParagraphStyle(
+                    name='ThreatIntelSubtitle',
+                    parent=self.styles['Normal'],
+                    fontSize=9,
+                    textColor=colors.grey,
+                    spaceAfter=12
+                )
+            ))
+            
+            # Confidence level banner
+            confidence_level = mitre_intel.get('confidence', 'NONE')
+            confidence_color = {
+                'CRITICAL': colors.HexColor('#dc3545'),
+                'HIGH': colors.HexColor('#fd7e14'),
+                'MEDIUM': colors.HexColor('#ffc107'),
+                'LOW': colors.HexColor('#28a745'),
+                'NONE': colors.grey
+            }.get(confidence_level, colors.grey)
+            
+            conf_data = [['Intelligence Confidence Level', confidence_level]]
+            conf_table = Table(conf_data, colWidths=[3*inch, 3*inch])
+            conf_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), confidence_color),
+                ('TEXTCOLOR', (0, 0), (-1, -1), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 14),
+                ('PADDING', (0, 0), (-1, -1), 12),
+            ]))
+            elements.append(conf_table)
+            elements.append(Spacer(1, 15))
+            
+            # Threat Actors (APT Groups)
+            threat_actors = mitre_intel.get('threat_actors', [])
+            if threat_actors:
+                elements.append(Paragraph("⚠️ Identified Threat Actors", self.styles['CustomSubHeading']))
+                
+                for actor in threat_actors:
+                    actor_name = actor.get('name', 'Unknown')
+                    mitre_id = actor.get('mitre_id', '')
+                    attribution = actor.get('attribution', 'Unknown')
+                    aliases = ', '.join(actor.get('aliases', []))
+                    description = actor.get('description', 'No description available.')
+                    
+                    # Actor header
+                    actor_header = f"<b>{actor_name}</b> ({mitre_id})"
+                    if attribution:
+                        actor_header += f" - <font color='red'>ATTRIBUTION: {attribution}</font>"
+                    
+                    elements.append(Paragraph(actor_header, self.styles['InfoText']))
+                    
+                    if aliases:
+                        elements.append(Paragraph(f"<i>Also known as: {aliases}</i>", self.styles['InfoText']))
+                    
+                    elements.append(Paragraph(description[:300], self.styles['InfoText']))
+                    elements.append(Spacer(1, 10))
+            
+            # Attack Timeline
+            timeline = mitre_intel.get('timeline', {})
+            if timeline.get('first_seen') or timeline.get('last_seen'):
+                elements.append(Paragraph("📅 Attack Timeline", self.styles['CustomSubHeading']))
+                
+                timeline_data = [
+                    ['Event', 'Date'],
+                    ['First Detected', timeline.get('first_seen', 'Unknown')],
+                    ['Last Detected', timeline.get('last_seen', 'Unknown')],
+                    ['Activity Span', f"{timeline.get('activity_span_days', 0)} days"]
+                ]
+                
+                timeline_table = Table(timeline_data, colWidths=[2*inch, 4*inch])
+                timeline_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#c0392b')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('FONTSIZE', (0, 0), (-1, 0), 11),
+                    ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#fadbd8')),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                    ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+                ]))
+                
+                elements.append(timeline_table)
+                elements.append(Spacer(1, 15))
+            
+            # Past Campaigns
+            campaigns = mitre_intel.get('campaigns', [])
+            if campaigns:
+                elements.append(Paragraph("🎯 Associated Campaigns", self.styles['CustomSubHeading']))
+                
+                camp_data = [['Campaign Name', 'Date', 'Source']]
+                for camp in campaigns[:10]:  # Limit to 10
+                    camp_data.append([
+                        camp.get('name', 'Unknown'),
+                        camp.get('date', 'Unknown')[:10],  # Just date
+                        camp.get('source', 'Unknown')
+                    ])
+                
+                camp_table = Table(camp_data, colWidths=[2.5*inch, 1.5*inch, 2*inch])
+                camp_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#8e44ad')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('FONTSIZE', (0, 0), (-1, 0), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#ebdef0')),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                    ('FONTSIZE', (0, 1), (-1, -1), 9),
+                ]))
+                
+                elements.append(camp_table)
+                elements.append(Spacer(1, 15))
+            
+            # Malware Families
+            malware = mitre_intel.get('malware_families', [])
+            if malware:
+                elements.append(Paragraph("🦠 Identified Malware", self.styles['CustomSubHeading']))
+                malware_text = ', '.join(malware[:15])  # Limit to 15
+                elements.append(Paragraph(malware_text, self.styles['InfoText']))
+                elements.append(Spacer(1, 15))
+            
+            # Attack Techniques (MITRE ATT&CK)
+            techniques = mitre_intel.get('techniques', [])
+            if techniques:
+                elements.append(Paragraph("⚔️ Attack Techniques (MITRE ATT&CK)", self.styles['CustomSubHeading']))
+                
+                tech_data = [['Technique ID', 'Technique Name']]
+                for tech in techniques[:12]:  # Limit to 12
+                    tech_data.append([
+                        tech.get('id', 'Unknown'),
+                        tech.get('name', 'Unknown')
+                    ])
+                
+                tech_table = Table(tech_data, colWidths=[1.5*inch, 4.5*inch])
+                tech_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2980b9')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                    ('FONTSIZE', (0, 0), (-1, 0), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#d6eaf8')),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                    ('FONTSIZE', (0, 1), (-1, -1), 9),
+                ]))
+                
+                elements.append(tech_table)
+                elements.append(Spacer(1, 15))
+            
+            # Evidence Summary
+            elements.append(Paragraph("📊 Intelligence Sources", self.styles['CustomSubHeading']))
+            evidence_data = [
+                ['Source', 'Findings'],
+                ['AlienVault OTX', f"{mitre_intel.get('otx_pulse_count', 0)} threat pulses"],
+                ['ThreatFox IOC', f"{mitre_intel.get('threatfox_ioc_count', 0)} malware indicators"],
+                ['MITRE ATT&CK', f"{mitre_intel.get('mitre_group_count', 0)} threat group profiles"],
+                ['C2 Server', 'YES' if mitre_intel.get('is_c2_server') else 'NO'],
+                ['Botnet', 'YES' if mitre_intel.get('is_botnet') else 'NO'],
+            ]
+            
+            evidence_table = Table(evidence_data, colWidths=[2*inch, 4*inch])
+            evidence_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#27ae60')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#d5f4e6')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+            ]))
+            
+            elements.append(evidence_table)
+            elements.append(Spacer(1, 20))
+        
+        # Footer
+        elements.append(Spacer(1, 30))
+        elements.append(Paragraph(
+            "─" * 80,
+            self.styles['Normal']
+        ))
+        elements.append(Paragraph(
+            "<i>This report was automatically generated by TICE (Threat Intelligence Correlation Engine)</i>",
+            ParagraphStyle(
+                name='Footer',
+                parent=self.styles['Normal'],
+                fontSize=8,
+                textColor=colors.grey,
+                alignment=TA_CENTER
+            )
+        ))
+        elements.append(Paragraph(
+            f"<i>Report ID: {profile_data.get('ip_address', 'unknown').replace('.', '-')}-{datetime.now().strftime('%Y%m%d%H%M%S')}</i>",
+            ParagraphStyle(
+                name='Footer2',
+                parent=self.styles['Normal'],
+                fontSize=8,
+                textColor=colors.grey,
+                alignment=TA_CENTER
+            )
+        ))
+        
+        # Build PDF
+        doc.build(elements)
+        
+        # Get the value of the BytesIO buffer
+        pdf = buffer.getvalue()
+        buffer.close()
+        
+        return pdf

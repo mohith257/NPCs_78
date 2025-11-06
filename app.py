@@ -2,13 +2,16 @@
 TICE - Threat Intelligence Correlation Engine
 Main Flask Application
 """
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_file
 from flask_cors import CORS
 import os
+from io import BytesIO
 from dotenv import load_dotenv
 from config import config
 from core.correlator import ThreatCorrelator
 from utils.helpers import validate_ip, is_private_ip, sanitize_input
+from ml.predictor import get_predictor
+from reports.pdf_generator import PDFReportGenerator
 
 # Load environment variables first
 load_dotenv()
@@ -25,6 +28,12 @@ CORS(app)
 
 # Initialize Threat Correlator
 correlator = ThreatCorrelator(app.config)
+
+# Initialize ML Predictor
+ml_predictor = get_predictor()
+
+# Initialize PDF Report Generator
+pdf_generator = PDFReportGenerator()
 
 @app.route('/')
 def index():
@@ -81,8 +90,15 @@ def analyze_ip():
         # Analyze IP
         profile = correlator.analyze_ip(ip_address, use_cache=use_cache)
         
+        # Get ML prediction if available
+        ml_prediction = ml_predictor.predict_from_profile(profile)
+        
+        # Add ML prediction to response
+        response = profile.to_dict()
+        response['ml_prediction'] = ml_prediction
+        
         # Return threat profile
-        return jsonify(profile.to_dict()), 200
+        return jsonify(response), 200
         
     except Exception as e:
         print(f"Analysis error: {e}")
@@ -132,6 +148,94 @@ def health_check():
         'version': '1.0.0'
     }), 200
 
+@app.route('/api/ml-predict', methods=['POST'])
+def ml_predict():
+    """
+    Fast ML-based threat prediction endpoint
+    Uses pre-trained ML model without API calls
+    
+    Request JSON:
+        {
+            "ip_address": "8.8.8.8"
+        }
+    
+    Returns:
+        ML prediction with threat score and risk level
+    """
+    try:
+        data = request.get_json()
+        
+        if not data or 'ip_address' not in data:
+            return jsonify({
+                'error': 'Missing ip_address parameter'
+            }), 400
+        
+        ip_address = sanitize_input(data['ip_address'])
+        
+        if not validate_ip(ip_address):
+            return jsonify({
+                'error': 'Invalid IP address format'
+            }), 400
+        
+        # Quick analysis (using cache if available, otherwise fetch minimal data)
+        profile = correlator.analyze_ip(ip_address, use_cache=True)
+        
+        # Get ML prediction
+        ml_prediction = ml_predictor.predict_from_profile(profile)
+        
+        if not ml_prediction.get('available'):
+            return jsonify({
+                'error': 'ML model not available',
+                'message': ml_prediction.get('message', 'Model not trained'),
+                'ip_address': ip_address
+            }), 503
+        
+        # Return combined result
+        return jsonify({
+            'ip_address': ip_address,
+            'ml_prediction': ml_prediction,
+            'api_verification': {
+                'threat_score': profile.threat_score,
+                'risk_level': profile.risk_level,
+                'is_malicious': profile.is_malicious,
+                'confidence': profile.confidence
+            },
+            'geolocation': profile.geolocation,
+            'network_info': profile.network_info,
+            'comparison': {
+                'score_difference': abs(ml_prediction['predicted_threat_score'] - profile.threat_score),
+                'agreement': ml_prediction['is_malicious'] == profile.is_malicious
+            }
+        }), 200
+        
+    except Exception as e:
+        print(f"ML Prediction error: {e}")
+        return jsonify({
+            'error': 'Internal server error during ML prediction',
+            'details': str(e)
+        }), 500
+
+@app.route('/api/ml-info', methods=['GET'])
+def ml_info():
+    """Get ML model information and feature importance"""
+    if not ml_predictor.is_loaded:
+        return jsonify({
+            'available': False,
+            'message': 'ML model not trained yet'
+        }), 200
+    
+    feature_importance = ml_predictor.get_feature_importance()
+    
+    return jsonify({
+        'available': True,
+        'model_type': 'Random Forest',
+        'feature_importance': [
+            {'feature': feature, 'importance': round(importance, 4)}
+            for feature, importance in feature_importance
+        ],
+        'features_used': [f[0] for f in feature_importance]
+    }), 200
+
 @app.route('/api/config', methods=['GET'])
 def get_config():
     """Get public configuration information"""
@@ -146,6 +250,70 @@ def get_config():
         'scoring_weights': app.config['SCORING_WEIGHTS'],
         'risk_levels': app.config['RISK_LEVELS']
     }), 200
+
+@app.route('/api/download-report/<ip_address>', methods=['GET'])
+def download_report(ip_address):
+    """
+    Download PDF report for an IP address
+    
+    Args:
+        ip_address: IP address in URL path
+        
+    Returns:
+        PDF file download
+    """
+    try:
+        # Sanitize and validate IP
+        ip_address = sanitize_input(ip_address)
+        
+        if not validate_ip(ip_address):
+            return jsonify({
+                'error': 'Invalid IP address format'
+            }), 400
+        
+        # Check if private IP
+        if is_private_ip(ip_address):
+            return jsonify({
+                'error': 'Cannot generate report for private IP addresses',
+                'ip_address': ip_address
+            }), 400
+        
+        # Analyze IP (use cache if available)
+        profile = correlator.analyze_ip(ip_address, use_cache=True)
+        
+        # Get ML prediction if available
+        ml_prediction = ml_predictor.predict_from_profile(profile)
+        
+        # Prepare data for PDF
+        profile_data = profile.to_dict()
+        profile_data['ml_prediction'] = ml_prediction
+        
+        # Generate PDF
+        pdf_bytes = pdf_generator.generate_report(profile_data)
+        
+        # Create BytesIO object
+        pdf_buffer = BytesIO(pdf_bytes)
+        pdf_buffer.seek(0)
+        
+        # Generate filename
+        filename = f"TICE-Report-{ip_address.replace('.', '-')}.pdf"
+        
+        # Return PDF as downloadable file
+        return send_file(
+            pdf_buffer,
+            mimetype='application/pdf',
+            as_attachment=True,
+            download_name=filename
+        )
+        
+    except Exception as e:
+        print(f"PDF generation error: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'error': 'Internal server error during PDF generation',
+            'details': str(e)
+        }), 500
 
 @app.errorhandler(404)
 def not_found(error):
