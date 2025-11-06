@@ -299,11 +299,26 @@ class PDFReportGenerator:
             
             port_data = [['Port', 'Service', 'Product']]
             for port_info in ports[:15]:  # Limit to 15 ports
-                port_data.append([
-                    str(port_info.get('port', 'N/A')),
-                    port_info.get('service', 'Unknown'),
-                    port_info.get('product', 'N/A')
-                ])
+                # Handle both int (just port number) and dict (port with details)
+                if isinstance(port_info, int):
+                    port_data.append([
+                        str(port_info),
+                        'Unknown',
+                        'N/A'
+                    ])
+                elif isinstance(port_info, dict):
+                    port_data.append([
+                        str(port_info.get('port', 'N/A')),
+                        port_info.get('service', 'Unknown'),
+                        port_info.get('product', 'N/A')
+                    ])
+                else:
+                    # Handle string or other types
+                    port_data.append([
+                        str(port_info),
+                        'Unknown',
+                        'N/A'
+                    ])
             
             port_table = Table(port_data, colWidths=[1.5*inch, 2.5*inch, 2*inch])
             port_table.setStyle(TableStyle([
@@ -377,8 +392,19 @@ class PDFReportGenerator:
             elements.append(Spacer(1, 20))
         
         # MITRE ATT&CK Threat Intelligence (Law Enforcement Context)
+        # Only show this section if there's REAL threat intelligence:
+        # - APT groups detected, OR
+        # - C2/Botnet infrastructure, OR
+        # - Malware families identified
         mitre_intel = profile_data.get('mitre_intelligence', {})
-        if mitre_intel.get('found'):
+        has_real_threats = (
+            len(mitre_intel.get('threat_actors', [])) > 0 or  # Has APT groups
+            mitre_intel.get('is_c2_server', False) or  # Is C2 server
+            mitre_intel.get('is_botnet', False) or  # Is botnet
+            len(mitre_intel.get('malware_families', [])) > 0  # Has malware
+        )
+        
+        if mitre_intel.get('found') and has_real_threats:
             elements.append(PageBreak())  # New page for threat intelligence
             elements.append(Paragraph("🎯 MITRE ATT&CK Threat Intelligence", self.styles['CustomHeading']))
             elements.append(Paragraph(
@@ -392,8 +418,25 @@ class PDFReportGenerator:
                 )
             ))
             
-            # Confidence level banner
-            confidence_level = mitre_intel.get('confidence', 'NONE')
+            # Confidence level banner - based on APT attribution and evidence
+            # Determine confidence based on actual threat evidence
+            threat_actors = mitre_intel.get('threat_actors', [])
+            if len(threat_actors) > 0:
+                # Has APT groups - HIGH or CRITICAL confidence
+                if len(threat_actors) >= 2 or mitre_intel.get('is_c2_server'):
+                    confidence_level = 'CRITICAL'
+                else:
+                    confidence_level = 'HIGH'
+            elif mitre_intel.get('is_c2_server') or mitre_intel.get('is_botnet'):
+                # C2/Botnet without APT - HIGH confidence
+                confidence_level = 'HIGH'
+            elif len(mitre_intel.get('malware_families', [])) > 5:
+                # Multiple malware families - MEDIUM confidence
+                confidence_level = 'MEDIUM'
+            else:
+                # Fallback to correlator's confidence
+                confidence_level = mitre_intel.get('confidence', 'LOW')
+            
             confidence_color = {
                 'CRITICAL': colors.HexColor('#dc3545'),
                 'HIGH': colors.HexColor('#fd7e14'),

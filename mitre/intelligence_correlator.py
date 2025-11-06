@@ -14,8 +14,14 @@ class ThreatIntelligenceCorrelator:
     Provides law enforcement-grade historical context
     """
     
-    def __init__(self):
-        self.otx_client = AlienVaultOTXClient()
+    def __init__(self, otx_api_key: str = None):
+        """
+        Initialize threat intelligence correlator
+        
+        Args:
+            otx_api_key: Optional AlienVault OTX API key for higher rate limits
+        """
+        self.otx_client = AlienVaultOTXClient(api_key=otx_api_key)
         self.threatfox_client = ThreatFoxClient()
         self.mitre_scraper = MITREAttackScraper()
     

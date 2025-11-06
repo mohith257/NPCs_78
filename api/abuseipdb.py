@@ -76,25 +76,42 @@ class AbuseIPDBClient:
             return {}
         
         data = response['data']
+        confidence_score = data.get('abuseConfidenceScore', 0)
+        is_whitelisted = data.get('isWhitelisted', False)
         
         return {
             'source': 'AbuseIPDB',
-            'is_malicious': data.get('abuseConfidenceScore', 0) > 50,
-            'confidence_score': data.get('abuseConfidenceScore', 0),
+            'is_malicious': confidence_score > 50,
+            'confidence_score': confidence_score,
             'total_reports': data.get('totalReports', 0),
             'last_reported': data.get('lastReportedAt'),
             'is_public': data.get('isPublic', False),
-            'is_whitelisted': data.get('isWhitelisted', False),
+            'is_whitelisted': is_whitelisted,
             'usage_type': data.get('usageType'),
             'isp': data.get('isp'),
             'domain': data.get('domain'),
             'country_code': data.get('countryCode'),
-            'categories': self._parse_categories(data.get('reports', [])),
+            'categories': self._parse_categories(data.get('reports', []), confidence_score, is_whitelisted),
             'raw_data': response
         }
     
-    def _parse_categories(self, reports: list) -> list:
-        """Parse abuse categories from reports"""
+    def _parse_categories(self, reports: list, confidence_score: int = 0, is_whitelisted: bool = False) -> list:
+        """
+        Parse abuse categories from reports
+        
+        Args:
+            reports: List of abuse reports
+            confidence_score: AbuseIPDB confidence score (0-100)
+            is_whitelisted: Whether the IP is whitelisted
+            
+        Returns:
+            List of abuse categories
+        """
+        # Don't extract categories from whitelisted IPs or very low confidence scores
+        # These are likely false positives or test reports
+        if is_whitelisted or confidence_score < 10:
+            return []
+        
         category_map = {
             3: 'Fraud',
             4: 'DDoS',

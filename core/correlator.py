@@ -38,22 +38,26 @@ class ThreatCorrelator:
         self.normalizer = DataNormalizer()
         self.scorer = ThreatScorer(config.get('SCORING_WEIGHTS', {}))
         
-        # Initialize threat intelligence correlator
-        self.threat_intel_correlator = ThreatIntelligenceCorrelator()
+        # Initialize threat intelligence correlator with OTX API key
+        otx_api_key = config.get('ALIENVAULT_OTX_API_KEY', '')
+        self.threat_intel_correlator = ThreatIntelligenceCorrelator(otx_api_key=otx_api_key)
         
         self.config = config
     
-    def analyze_ip(self, ip_address: str, use_cache: bool = True) -> ThreatProfile:
+    def analyze_ip(self, ip_address: str, use_cache: bool = False) -> ThreatProfile:
         """
         Perform comprehensive threat analysis on an IP address
         
         Args:
             ip_address: IP address to analyze
-            use_cache: Whether to use cached results
+            use_cache: Whether to use cached results (disabled by default for fresh data)
             
         Returns:
             ThreatProfile with complete analysis
         """
+        # Caching disabled - always fetch fresh data
+        use_cache = False  # Force disable caching
+        
         # Check cache first
         if use_cache:
             cached_dict = cache_manager.get(ip_address)
@@ -88,10 +92,8 @@ class ThreatCorrelator:
         # Normalize and consolidate data
         profile = self.normalizer.consolidate(profile, parsed_responses)
         
-        # Calculate threat scores
-        self.scorer.score_profile(profile)
-        
-        # Get MITRE ATT&CK threat intelligence (law enforcement context)
+        # Get MITRE ATT&CK threat intelligence BEFORE scoring (law enforcement context)
+        # This is CRITICAL as APT attribution significantly affects the threat score
         try:
             threat_intel = self.threat_intel_correlator.analyze_ip(ip_address)
             profile.mitre_intelligence = threat_intel
@@ -99,9 +101,12 @@ class ThreatCorrelator:
             print(f"Threat intelligence error: {e}")
             profile.mitre_intelligence = {'found': False}
         
-        # Cache the results
-        if use_cache:
-            cache_manager.set(ip_address, profile.to_dict())
+        # Calculate threat scores (now includes MITRE boost if APT groups detected)
+        self.scorer.score_profile(profile)
+        
+        # Caching disabled - do not save results
+        # if use_cache:
+        #     cache_manager.set(ip_address, profile.to_dict())
         
         return profile
     

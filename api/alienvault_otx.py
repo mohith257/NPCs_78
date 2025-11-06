@@ -10,17 +10,42 @@ from datetime import datetime
 class AlienVaultOTXClient:
     """
     Client for querying AlienVault Open Threat Exchange
-    FREE - No API key required
+    FREE API key available at: https://otx.alienvault.com/
+    
+    Benefits of using API key:
+    - Higher rate limits (1000s of requests vs 100s)
+    - No 429 "Too Many Requests" errors
+    - Better access to threat intelligence
     """
     
     BASE_URL = "https://otx.alienvault.com/api/v1"
     
-    def __init__(self, timeout: int = 10):
+    def __init__(self, api_key: str = None, timeout: int = 10):
+        """
+        Initialize OTX client
+        
+        Args:
+            api_key: Optional API key for higher rate limits
+            timeout: Request timeout in seconds
+        """
+        self.api_key = api_key
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.headers.update({
+        
+        # Set headers
+        headers = {
             'User-Agent': 'TICE-Threat-Intelligence/1.0'
-        })
+        }
+        
+        # Add API key if provided
+        if api_key:
+            headers['X-OTX-API-KEY'] = api_key
+            print("✅ AlienVault OTX: Using API key (higher rate limits)")
+        else:
+            print("⚠️  AlienVault OTX: No API key (limited rate limits - may get 429 errors)")
+            print("   Get free API key at: https://otx.alienvault.com/")
+        
+        self.session.headers.update(headers)
     
     def check_ip(self, ip_address: str) -> Dict:
         """

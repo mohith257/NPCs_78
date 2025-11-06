@@ -84,8 +84,8 @@ def analyze_ip():
                 'is_private': True
             }), 400
         
-        # Get cache preference
-        use_cache = data.get('use_cache', True)
+        # Get cache preference (disabled by default for fresh data)
+        use_cache = data.get('use_cache', False)
         
         # Analyze IP
         profile = correlator.analyze_ip(ip_address, use_cache=use_cache)
@@ -278,8 +278,8 @@ def download_report(ip_address):
                 'ip_address': ip_address
             }), 400
         
-        # Analyze IP (use cache if available)
-        profile = correlator.analyze_ip(ip_address, use_cache=True)
+        # Analyze IP (always fetch fresh data - no cache)
+        profile = correlator.analyze_ip(ip_address, use_cache=False)
         
         # Get ML prediction if available
         ml_prediction = ml_predictor.predict_from_profile(profile)

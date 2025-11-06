@@ -26,6 +26,7 @@ class Config:
     SHODAN_API_KEY = os.getenv('SHODAN_API_KEY', '')
     GREYNOISE_API_KEY = os.getenv('GREYNOISE_API_KEY', '')
     IPGEOLOCATION_API_KEY = os.getenv('IPGEOLOCATION_API_KEY', '')
+    ALIENVAULT_OTX_API_KEY = os.getenv('ALIENVAULT_OTX_API_KEY', '')  # NEW: For MITRE/APT intelligence
     
     # Cache Settings
     CACHE_TYPE = 'simple'

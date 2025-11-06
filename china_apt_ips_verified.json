@@ -1,0 +1,27 @@
+{
+  "103.203.48.150": {
+    "apt_group": "APT27",
+    "pulse_name": "FUCKYOUWAF(APT27)",
+    "pulse_id": "680f4ba461b9fa7d6b928873"
+  },
+  "111.68.6.82": {
+    "apt_group": "APT27",
+    "pulse_name": "FUCKYOUWAF(APT27)",
+    "pulse_id": "680f4ba461b9fa7d6b928873"
+  },
+  "103.203.48.118": {
+    "apt_group": "APT27",
+    "pulse_name": "FUCKYOUWAF(APT27)",
+    "pulse_id": "680f4ba461b9fa7d6b928873"
+  },
+  "103.70.76.42": {
+    "apt_group": "APT27",
+    "pulse_name": "FUCKYOUWAF(APT27)",
+    "pulse_id": "680f4ba461b9fa7d6b928873"
+  },
+  "103.70.76.6": {
+    "apt_group": "APT27",
+    "pulse_name": "FUCKYOUWAF(APT27)",
+    "pulse_id": "680f4ba461b9fa7d6b928873"
+  }
+}

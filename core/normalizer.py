@@ -22,21 +22,28 @@ class DataNormalizer:
         if not data:
             return
         
-        # Add source data
+        # Add source data (including whitelisted status)
         profile.add_source_data('abuseipdb', data.get('raw_data', {}))
         
-        # Update confidence score
+        # Get confidence score and whitelisted status
         confidence = data.get('confidence_score', 0)
-        profile.source_scores['abuseipdb'] = confidence
+        is_whitelisted = data.get('is_whitelisted', False)
         
-        # Update report count
+        # Update confidence score
+        # For whitelisted IPs, use 0 score regardless of reports
+        if is_whitelisted:
+            profile.source_scores['abuseipdb'] = 0
+        else:
+            profile.source_scores['abuseipdb'] = confidence
+        
+        # Update report count (informational only)
         profile.reports_count += data.get('total_reports', 0)
         
         # Update last reported
         if data.get('last_reported'):
             profile.last_reported = data['last_reported']
         
-        # Add categories
+        # Add categories (already filtered by _parse_categories for whitelisted IPs)
         for category in data.get('categories', []):
             profile.add_category(normalize_category(category))
         

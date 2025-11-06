@@ -38,10 +38,21 @@ class ThreatScorer:
         Returns:
             float: Final threat score (0-100)
         """
+        # Check if IP is whitelisted in AbuseIPDB
+        is_whitelisted = False
+        if 'abuseipdb' in profile.sources:
+            abuseipdb_data = profile.sources.get('abuseipdb', {})
+            if isinstance(abuseipdb_data, dict):
+                # Check nested 'data' structure
+                if 'data' in abuseipdb_data:
+                    is_whitelisted = abuseipdb_data['data'].get('isWhitelisted', False)
+                else:
+                    is_whitelisted = abuseipdb_data.get('isWhitelisted', False)
+        
         total_score = 0
         total_weight = 0
         
-        # Calculate weighted average
+        # Calculate weighted average from source scores
         for source, weight in self.weights.items():
             if source in profile.source_scores:
                 score = profile.source_scores[source]
@@ -54,11 +65,40 @@ class ThreatScorer:
         else:
             final_score = 0
         
-        # Apply category-based modifiers
-        final_score = self._apply_category_modifiers(final_score, profile.categories)
+        # Check for MITRE ATT&CK / APT attribution
+        # This is CRITICAL intelligence that overrides low base scores
+        mitre_boost = self._calculate_mitre_threat_boost(profile.mitre_intelligence)
         
-        # Apply network-based modifiers
-        final_score = self._apply_network_modifiers(final_score, profile.network_info)
+        # For NON-whitelisted IPs: apply MITRE boost normally
+        if not is_whitelisted:
+            if mitre_boost > 0:
+                final_score = max(final_score, mitre_boost)
+        
+        # Apply category-based modifiers only if not whitelisted
+        if not is_whitelisted:
+            final_score = self._apply_category_modifiers(final_score, profile.categories)
+        
+        # Apply network-based modifiers only if not whitelisted
+        if not is_whitelisted:
+            final_score = self._apply_network_modifiers(final_score, profile.network_info)
+        
+        # For whitelisted IPs, apply special capping rules
+        if is_whitelisted:
+            # Only allow MITRE boost if there's ACTUAL APT attribution
+            # (not just OTX pulses or low-confidence intelligence)
+            has_real_apt = (
+                profile.mitre_intelligence.get('has_apt_attribution', False) and
+                len(profile.mitre_intelligence.get('threat_actors', [])) > 0
+            )
+            
+            if has_real_apt:
+                # Whitelisted IP with confirmed APT groups - very suspicious!
+                # This could indicate compromise of trusted infrastructure
+                final_score = max(final_score, mitre_boost)
+            else:
+                # Whitelisted IP with no real APT - cap at LOW risk
+                # Ignore any modifiers, categories, network info
+                final_score = min(final_score, 5)  # Strict cap for trusted IPs
         
         # Ensure score is within 0-100 range
         return max(0, min(100, final_score))
@@ -74,32 +114,66 @@ class ThreatScorer:
         Returns:
             Modified threat score
         """
-        # High-risk category modifiers
+        # If base score is very low and there are few categories, be less aggressive
+        # This prevents over-penalizing legitimate services
+        category_count = len(categories)
+        
+        # High-risk category modifiers (reduced from previous values)
         high_risk_categories = {
-            'C2': 15,
+            'C2': 20,
             'Botnet': 15,
-            'Ransomware': 20,
-            'Known Attacker': 15,
-            'Malware': 10,
-            'Phishing': 10
+            'Ransomware': 25,
+            'Known Attacker': 20,
+            'Malware': 15,
+            'Phishing': 15,
+            'Exploited Host': 15
         }
         
-        # Medium-risk category modifiers
+        # Medium-risk category modifiers (reduced)
         medium_risk_categories = {
-            'Spam': 5,
+            'Spam': 3,
+            'Email Spam': 3,
+            'Web Spam': 2,
             'Brute Force': 8,
-            'Scanner': 5,
-            'DDoS': 10
+            'SSH Brute Force': 10,
+            'Scanner': 4,
+            'Port Scan': 4,
+            'DDoS': 10,
+            'Web App Attack': 6,
+            'Hacking': 12,
+            'Fraud': 10
         }
+        
+        # Low-risk category modifiers (informational, minimal impact)
+        low_risk_categories = {
+            'Hosting Provider': 0,  # Not a threat
+            'Proxy': 2,
+            'VPN': 2,
+            'Crawler': 0,  # Not a threat
+            'Bot': 1
+        }
+        
+        modifier = 0
+        high_risk_count = 0
         
         # Apply modifiers
         for category in categories:
             if category in high_risk_categories:
-                score += high_risk_categories[category]
+                modifier += high_risk_categories[category]
+                high_risk_count += 1
             elif category in medium_risk_categories:
-                score += medium_risk_categories[category]
+                modifier += medium_risk_categories[category]
+            elif category in low_risk_categories:
+                modifier += low_risk_categories[category]
         
-        return score
+        # If we have multiple categories but low base score,
+        # reduce the modifier impact (likely false positives)
+        if score < 10 and category_count > 5:
+            modifier *= 0.3  # Reduce by 70%
+        elif score < 20 and high_risk_count == 0:
+            modifier *= 0.5  # Reduce by 50% if no high-risk categories
+        
+        return score + modifier
     
     def _apply_network_modifiers(self, score: float, network_info: Dict) -> float:
         """
@@ -112,19 +186,101 @@ class ThreatScorer:
         Returns:
             Modified threat score
         """
+        modifier = 0
+        
         # Tor exit nodes are high risk
         if network_info.get('is_tor'):
-            score += 15
+            modifier += 15
         
-        # Proxies/VPNs increase anonymity risk
+        # Proxies/VPNs increase anonymity risk, but only moderately
+        # Many legitimate services use these
         if network_info.get('is_proxy') or network_info.get('is_vpn'):
-            score += 10
+            # Only add risk if base score suggests malicious activity
+            if score > 20:
+                modifier += 8
+            else:
+                modifier += 2
         
-        # Known hosting providers might indicate infrastructure
+        # Hosting providers alone are NOT a threat indicator
+        # Many legitimate services (CDNs, cloud services) are hosted
+        # Only add minimal risk if there are other threat indicators
         if network_info.get('is_hosting'):
-            score += 5
+            if score > 30:  # Only if other threats exist
+                modifier += 3
+            # Otherwise, add nothing
         
-        return score
+        return score + modifier
+    
+    def _calculate_mitre_threat_boost(self, mitre_intelligence: Dict) -> float:
+        """
+        Calculate threat score boost based on MITRE ATT&CK intelligence
+        APT groups and nation-state actors are critical threats
+        
+        Args:
+            mitre_intelligence: MITRE intelligence dictionary
+            
+        Returns:
+            Threat score boost (0-100)
+        """
+        if not mitre_intelligence or not mitre_intelligence.get('found'):
+            return 0
+        
+        threat_score = 0
+        
+        # APT / Threat Actor attribution is CRITICAL
+        threat_actors = mitre_intelligence.get('threat_actors', [])
+        if threat_actors and len(threat_actors) > 0:
+            # Base score for APT attribution
+            threat_score = 70  # HIGH risk baseline for any APT link
+            
+            # Check for nation-state attribution
+            nation_states = ['China', 'Russia', 'Iran', 'North Korea', 'Unknown']
+            has_nation_state = any(
+                actor.get('attribution') in nation_states 
+                for actor in threat_actors
+            )
+            
+            if has_nation_state:
+                threat_score = 85  # CRITICAL for nation-state actors
+            
+            # Multiple APT groups = higher threat
+            if len(threat_actors) >= 2:
+                threat_score = min(threat_score + 10, 95)
+        
+        # C2 Server or Botnet infrastructure
+        if mitre_intelligence.get('is_c2_server'):
+            threat_score = max(threat_score, 80)
+        
+        if mitre_intelligence.get('is_botnet'):
+            threat_score = max(threat_score, 75)
+        
+        # Malware families indicate active infrastructure
+        malware_count = len(mitre_intelligence.get('malware_families', []))
+        if malware_count > 0:
+            # Add moderate boost for malware presence
+            if threat_score == 0:  # No APT attribution yet
+                threat_score = 40 + min(malware_count * 5, 30)
+            else:
+                threat_score = min(threat_score + (malware_count * 2), 95)
+        
+        # OTX pulses indicate active threat intelligence
+        # BUT: Many legitimate services (Google DNS, Cloudflare) appear in OTX
+        # Only boost if we have OTHER evidence of malicious activity
+        otx_count = mitre_intelligence.get('otx_pulse_count', 0)
+        if otx_count > 5:
+            # Only apply OTX boost if we already have some threat score
+            # Don't boost just from OTX alone (prevents false positives on trusted services)
+            if threat_score >= 40:  # Must have APT/malware/C2 evidence first
+                threat_score = min(threat_score + 5, 95)
+            # If threat_score is 0, OTX pulses alone are NOT enough
+        
+        # High confidence MITRE data
+        confidence = mitre_intelligence.get('confidence', '').upper()
+        if confidence == 'HIGH' and threat_score > 0:
+            # Boost score for high-confidence attribution
+            threat_score = min(threat_score + 5, 95)
+        
+        return threat_score
     
     def calculate_confidence(self, profile: ThreatProfile) -> float:
         """
