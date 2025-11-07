@@ -7,8 +7,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Progress } from "@/components/ui/progress";
 import { Download, Search, Globe, Shield, Activity, Database, CheckCircle2, XCircle, AlertTriangle, Loader2, Sun, Moon, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { analyzeIP, downloadReport, transformToIntelligenceRecords, type IntelligenceRecord } from "@/lib/api";
+import { analyzeIP, downloadReport, transformToIntelligenceRecords, type IntelligenceRecord, type ThreatAnalysisResponse } from "@/lib/api";
 import ThreatMap from "@/components/ThreatMap";
+import { DarkWebIntelligence } from "@/components/DarkWebIntelligence";
 
 const Index = () => {
   const [ipAddress, setIpAddress] = useState("");
@@ -56,6 +57,7 @@ const Index = () => {
 
   // flexible intelligence data shape so backend can provide additional/different fields
   const [intelligenceData, setIntelligenceData] = useState<IntelligenceRecord[]>([]);
+  const [analysisResult, setAnalysisResult] = useState<ThreatAnalysisResponse | null>(null);
 
   const [trendData, setTrendData] = useState([0, 0, 0, 0, 0, 0, 0]);
   const [activeSourcesCount, setActiveSourcesCount] = useState(5);
@@ -107,6 +109,9 @@ const Index = () => {
     try {
       // Call the real backend API (without cache)
       const result = await analyzeIP(ipAddress, false);
+      
+      // Store full analysis result for dark web component
+      setAnalysisResult(result);
       
       // Animate threat score increase
       const targetScore = result.threat_score;
@@ -453,6 +458,11 @@ const Index = () => {
               </div>
             </CardContent>
           </Card>
+
+          {/* Dark Web Intelligence */}
+          {hasAnalyzed && analysisResult?.darkweb_intelligence && (
+            <DarkWebIntelligence data={analysisResult.darkweb_intelligence} />
+          )}
 
           {/* Intelligence Table */}
           <Card>

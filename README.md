@@ -16,6 +16,7 @@
 - [Usage](#usage)
 - [API Integrations](#api-integrations)
 - [Threat Scoring Algorithm](#threat-scoring-algorithm)
+- [Dark Web Intelligence](#-dark-web-intelligence)
 - [Screenshots](#screenshots)
 - [Contributing](#contributing)
 - [License](#license)
@@ -41,6 +42,7 @@ Cybercrime investigators face significant challenges:
 - 🎯 **Threat Attribution**: Identifies threat categories (botnet, C2, phishing, spam, proxy)
 - 🌍 **Geolocation & ASN**: Detailed geographic and network information
 - 🔗 **Related Entities**: Discovers linked domains, URLs, and malware samples
+ - 🕵️ **Dark Web Intelligence**: Detects Tor exit nodes, tracks malware URLs via URLhaus (abuse.ch), and computes a dark web threat level that can boost overall risk
 
 ### User Interface
 - 📱 **Web Dashboard**: Intuitive, responsive interface
@@ -126,11 +128,14 @@ IPQUALITYSCORE_API_KEY=your_ipqs_key
 SHODAN_API_KEY=your_shodan_key
 GREYNOISE_API_KEY=your_greynoise_key
 IPGEOLOCATION_API_KEY=your_ipgeo_key
+HAVEIBEENPWNED_API_KEY=optional_hibp_key   # Optional, for future breach checks
 
 # Flask Configuration
 FLASK_ENV=development
 SECRET_KEY=your_secret_key_here
 ```
+
+Note: The Dark Web Intelligence feature works with public data sources and does not require any API keys. The Have I Been Pwned key is optional and reserved for future breach lookups.
 
 ### Step 5: Run the Application
 ```bash
@@ -180,6 +185,13 @@ curl -X POST http://localhost:5000/api/analyze \
     "urls": [],
     "malware": []
   },
+  "darkweb_intelligence": {
+    "found_in_darkweb": false,
+    "tor_exit_node": false,
+    "malware_urls": {"found": false, "url_count": 0, "urls": []},
+    "threat_level": "none",
+    "indicators": []
+  },
   "timestamp": "2025-11-06T10:30:00Z"
 }
 ```
@@ -202,6 +214,8 @@ python cli.py --ip 8.8.8.8 --output report.json
 | **Shodan** | ⚠️ Limited | 100/month | Port scanning, service detection |
 | **GreyNoise** | ✅ Yes | 5,000/day | Internet scanner classification |
 | **IPGeolocation** | ✅ Yes | 1,000/day | Geolocation, ASN information |
+| **Tor Project Exit List** | ✅ Yes | None | Tor exit node detection (public list) |
+| **URLhaus (abuse.ch)** | ✅ Yes | None | Malware URL database lookup |
 
 ### Getting API Keys
 
@@ -242,7 +256,38 @@ Final Score = (
 - **Malware**: Malware distribution
 - **Scanner**: Port/vulnerability scanner
 
-## 📸 Screenshots
+### Dark Web Scoring Boosts
+- Critical (malware + Tor): +15
+- High (malware URLs): +10
+- Medium (Tor exit node): +5
+- Low/None: +0
+
+See the Dark Web Intelligence section below for how these are determined.
+
+## �️ Dark Web Intelligence
+
+TICE includes real-time dark web intelligence using safe, public sources—no Tor access required.
+
+What it checks
+- Tor Exit Node Detection: Uses the official Tor Project bulk exit list to flag anonymous egress IPs.
+- Malware URL Tracking: Uses URLhaus (abuse.ch) to find malicious URLs hosted on the IP.
+- Threat Level Calculation: Derives a dark web threat level (none/low/medium/high/critical) and boosts the overall score accordingly.
+
+Data sources
+- Tor Project Exit List: https://check.torproject.org/torbulkexitlist
+- URLhaus API (abuse.ch): https://urlhaus-api.abuse.ch/v1/host/
+
+Backend integration
+- Implemented in `api/darkweb_intel.py` and integrated in `core/correlator.py`.
+- Results are added to each analysis under `darkweb_intelligence` in the API response and PDF reports.
+
+Quick test IPs
+- Tor exit node example: 185.220.101.1 (should show activity = true, level = medium)
+- Clean IP example: 8.8.8.8 (no dark web activity)
+
+For a deep dive with screenshots and examples, see `DARKWEB_FEATURE_SUMMARY.md`.
+
+## �📸 Screenshots
 
 ### Dashboard
 ![Dashboard](screenshots/dashboard.png)
@@ -314,6 +359,10 @@ python -m pytest --cov=.
 
 # Run specific test
 python -m pytest tests/test_scorer.py
+
+# Quick dark web checks (optional)
+python test_darkweb.py
+python test_darkweb_quick.py
 ```
 
 ## 🔮 Future Enhancements
@@ -323,7 +372,7 @@ python -m pytest tests/test_scorer.py
 - [ ] Bulk IP analysis (CSV upload)
 - [ ] Email notifications for critical threats
 - [ ] Integration with SIEM platforms
-- [ ] Dark web intelligence integration
+- [x] Dark web intelligence integration
 - [ ] Automated threat hunting workflows
 - [ ] Multi-language support
 - [ ] Mobile application

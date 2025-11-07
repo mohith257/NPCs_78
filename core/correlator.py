@@ -15,6 +15,7 @@ from api.shodan import ShodanClient
 from mitre.intelligence_correlator import ThreatIntelligenceCorrelator
 from utils.cache import cache_manager
 from utils.mock_threat_db import mock_db
+from api.darkweb_intel import DarkWebIntelligence
 
 class ThreatCorrelator:
     """
@@ -42,6 +43,10 @@ class ThreatCorrelator:
         # Initialize threat intelligence correlator with OTX API key
         otx_api_key = config.get('ALIENVAULT_OTX_API_KEY', '')
         self.threat_intel_correlator = ThreatIntelligenceCorrelator(otx_api_key=otx_api_key)
+        
+        # Initialize dark web intelligence
+        hibp_key = config.get('HAVEIBEENPWNED_API_KEY', '')
+        self.darkweb_intel = DarkWebIntelligence(hibp_api_key=hibp_key)
         
         self.config = config
     
@@ -153,6 +158,27 @@ class ThreatCorrelator:
         
         # Calculate threat scores (now includes MITRE boost if APT groups detected)
         self.scorer.score_profile(profile)
+        
+        # Check dark web intelligence (for all IPs - mock and real)
+        try:
+            print("🕵️ Checking dark web intelligence...")
+            darkweb_intel = self.darkweb_intel.check_ip(ip_address)
+            profile.darkweb_intelligence = darkweb_intel
+            
+            # Boost threat score if found on dark web
+            if darkweb_intel.get('found_in_darkweb'):
+                if darkweb_intel.get('threat_level') == 'critical':
+                    profile.threat_score = min(profile.threat_score + 15, 100)
+                elif darkweb_intel.get('threat_level') == 'high':
+                    profile.threat_score = min(profile.threat_score + 10, 100)
+                elif darkweb_intel.get('threat_level') == 'medium':
+                    profile.threat_score = min(profile.threat_score + 5, 100)
+                
+                # Recalculate risk level
+                profile.calculate_risk_level()
+        except Exception as e:
+            print(f"⚠️ Dark web intelligence error: {e}")
+            profile.darkweb_intelligence = {'found_in_darkweb': False, 'error': str(e)}
         
         # Caching disabled - do not save results
         # if use_cache:

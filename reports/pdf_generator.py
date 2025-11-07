@@ -105,13 +105,13 @@ class PDFReportGenerator:
         buffer = BytesIO()
         doc = SimpleDocTemplate(buffer, pagesize=letter,
                               rightMargin=72, leftMargin=72,
-                              topMargin=72, bottomMargin=18)
+                              topMargin=72, bottomMargin=72)
         
         # Container for the 'Flowable' objects
         elements = []
         
         # Add title
-        elements.append(Paragraph("🛡️ TICE Threat Intelligence Report", self.styles['CustomTitle']))
+        elements.append(Paragraph("TICE Threat Intelligence Report", self.styles['CustomTitle']))
         elements.append(Spacer(1, 12))
         
         # Add metadata
@@ -410,7 +410,7 @@ class PDFReportGenerator:
         
         if mitre_intel.get('found') and has_real_threats:
             elements.append(PageBreak())  # New page for threat intelligence
-            elements.append(Paragraph("🎯 MITRE ATT&CK Threat Intelligence", self.styles['CustomHeading']))
+            elements.append(Paragraph("■ MITRE ATT&CK Threat Intelligence", self.styles['CustomHeading']))
             elements.append(Paragraph(
                 "<i>Historical attack context for law enforcement investigations</i>",
                 ParagraphStyle(
@@ -454,15 +454,25 @@ class PDFReportGenerator:
                 'NONE': colors.grey
             }.get(confidence_level, colors.grey)
             
+            # Professional two-column banner with dark header
             conf_data = [['Intelligence Confidence Level', confidence_level]]
-            conf_table = Table(conf_data, colWidths=[3*inch, 3*inch])
+            conf_table = Table(conf_data, colWidths=[3.5*inch, 2.5*inch])
             conf_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, -1), confidence_color),
-                ('TEXTCOLOR', (0, 0), (-1, -1), colors.whitesmoke),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                # Dark header background for label
+                ('BACKGROUND', (0, 0), (0, 0), colors.HexColor('#2c3e50')),
+                ('TEXTCOLOR', (0, 0), (0, 0), colors.whitesmoke),
+                # Colored background for confidence level
+                ('BACKGROUND', (1, 0), (1, 0), confidence_color),
+                ('TEXTCOLOR', (1, 0), (1, 0), colors.whitesmoke),
+                # Styling
+                ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+                ('ALIGN', (1, 0), (1, 0), 'CENTER'),
                 ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 14),
+                ('FONTSIZE', (0, 0), (0, 0), 12),
+                ('FONTSIZE', (1, 0), (1, 0), 16),
                 ('PADDING', (0, 0), (-1, -1), 12),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOX', (0, 0), (-1, -1), 2, colors.HexColor('#2c3e50')),
             ]))
             elements.append(conf_table)
             elements.append(Spacer(1, 15))
@@ -477,7 +487,7 @@ class PDFReportGenerator:
             threat_country = mitre_intel.get('country', profile_data.get('geolocation', {}).get('country'))
             
             if apt_groups or threat_actors_list or primary_threat_actor:
-                elements.append(Paragraph("⚠️ Identified Threat Actors", self.styles['CustomSubHeading']))
+                elements.append(Paragraph("▸ Identified Threat Actors", self.styles['CustomSubHeading']))
                 
                 # Display primary threat actor from mock database
                 if primary_threat_actor:
@@ -535,7 +545,7 @@ class PDFReportGenerator:
             # Attack Timeline
             timeline = mitre_intel.get('timeline', {})
             if timeline.get('first_seen') or timeline.get('last_seen'):
-                elements.append(Paragraph("📅 Attack Timeline", self.styles['CustomSubHeading']))
+                elements.append(Paragraph("▸ Attack Timeline", self.styles['CustomSubHeading']))
                 
                 timeline_data = [
                     ['Event', 'Date'],
@@ -563,7 +573,7 @@ class PDFReportGenerator:
             # Past Campaigns
             campaigns = mitre_intel.get('campaigns', [])
             if campaigns:
-                elements.append(Paragraph("🎯 Associated Campaigns", self.styles['CustomSubHeading']))
+                elements.append(Paragraph("▸ Associated Campaigns", self.styles['CustomSubHeading']))
                 
                 camp_data = [['Campaign Name', 'Date', 'Source']]
                 for camp in campaigns[:10]:  # Limit to 10
@@ -596,7 +606,7 @@ class PDFReportGenerator:
             all_malware = list(set(malware + profile_malware))  # Combine and deduplicate
             
             if all_malware:
-                elements.append(Paragraph("🦠 Identified Malware", self.styles['CustomSubHeading']))
+                elements.append(Paragraph("▸ Identified Malware", self.styles['CustomSubHeading']))
                 malware_text = ', '.join(all_malware[:15])  # Limit to 15
                 elements.append(Paragraph(malware_text, self.styles['InfoText']))
                 elements.append(Spacer(1, 15))
@@ -606,7 +616,7 @@ class PDFReportGenerator:
             tactics = mitre_intel.get('tactics', [])
             
             if techniques:
-                elements.append(Paragraph("⚔️ Attack Techniques (MITRE ATT&CK)", self.styles['CustomSubHeading']))
+                elements.append(Paragraph("▸ Attack Techniques (MITRE ATT&CK)", self.styles['CustomSubHeading']))
                 
                 # Show tactics first if available
                 if tactics:
@@ -668,6 +678,185 @@ class PDFReportGenerator:
             ]))
             
             elements.append(evidence_table)
+            elements.append(Spacer(1, 20))
+        
+        # Dark Web Intelligence
+        darkweb_intel = profile_data.get('darkweb_intelligence', {})
+        if darkweb_intel and darkweb_intel.get('found_in_darkweb'):
+            elements.append(PageBreak())  # New page for dark web intelligence
+            elements.append(Paragraph("■ Dark Web Intelligence", self.styles['CustomHeading']))
+            elements.append(Paragraph(
+                "<i>Underground activity detection from public dark web databases</i>",
+                ParagraphStyle(
+                    name='DarkWebSubtitle',
+                    parent=self.styles['Normal'],
+                    fontSize=9,
+                    textColor=colors.grey,
+                    spaceAfter=12
+                )
+            ))
+            
+            # Threat Level Banner
+            threat_level = darkweb_intel.get('threat_level', 'low').upper()
+            threat_color = {
+                'CRITICAL': colors.HexColor('#8B0000'),
+                'HIGH': colors.HexColor('#dc3545'),
+                'MEDIUM': colors.HexColor('#fd7e14'),
+                'LOW': colors.HexColor('#ffc107')
+            }.get(threat_level, colors.grey)
+            
+            banner_data = [['DARK WEB ACTIVITY DETECTED', f'{threat_level} RISK']]
+            banner_table = Table(banner_data, colWidths=[3.5*inch, 2.5*inch])
+            banner_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), threat_color),
+                ('TEXTCOLOR', (0, 0), (-1, -1), colors.whitesmoke),
+                ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+                ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+                ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (0, 0), 12),
+                ('FONTSIZE', (1, 0), (1, 0), 16),
+                ('PADDING', (0, 0), (-1, -1), 12),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOX', (0, 0), (-1, -1), 2, colors.black),
+            ]))
+            elements.append(banner_table)
+            elements.append(Spacer(1, 15))
+            
+            # Indicators
+            indicators = darkweb_intel.get('indicators', [])
+            if indicators:
+                elements.append(Paragraph("▸ Detected Indicators", self.styles['CustomSubHeading']))
+                for indicator in indicators:
+                    elements.append(Paragraph(
+                        f"• {indicator}",
+                        ParagraphStyle(
+                            name='DarkWebIndicator',
+                            parent=self.styles['Normal'],
+                            fontSize=10,
+                            textColor=colors.HexColor('#8B0000'),
+                            leftIndent=20,
+                            spaceAfter=4
+                        )
+                    ))
+                elements.append(Spacer(1, 10))
+            
+            # Tor Exit Node
+            if darkweb_intel.get('tor_exit_node'):
+                elements.append(Paragraph("▸ Tor Network Activity", self.styles['CustomSubHeading']))
+                elements.append(Paragraph(
+                    "🧅 <b>This IP is a Tor exit node</b>",
+                    self.styles['InfoText']
+                ))
+                elements.append(Paragraph(
+                    "Traffic from this IP may originate from anonymous Tor users. "
+                    "This could include legitimate privacy-conscious users or malicious actors hiding their identity.",
+                    self.styles['InfoText']
+                ))
+                elements.append(Spacer(1, 10))
+            
+            # Malware URLs
+            malware_urls = darkweb_intel.get('malware_urls', {})
+            if malware_urls.get('found'):
+                elements.append(Paragraph("▸ Malware Distribution", self.styles['CustomSubHeading']))
+                url_count = malware_urls.get('url_count', 0)
+                elements.append(Paragraph(
+                    f"⚠️ <b>{url_count} malicious URL(s) detected in URLhaus database</b>",
+                    ParagraphStyle(
+                        name='MalwareWarning',
+                        parent=self.styles['Normal'],
+                        fontSize=11,
+                        textColor=colors.HexColor('#dc3545'),
+                        fontName='Helvetica-Bold',
+                        spaceAfter=8
+                    )
+                ))
+                
+                # Malware URLs table
+                urls = malware_urls.get('urls', [])[:5]  # Limit to 5 URLs
+                if urls:
+                    url_data = [['URL', 'Threat Type', 'Status', 'Date Added']]
+                    for url in urls:
+                        url_str = url.get('url', 'N/A')[:50] + '...' if len(url.get('url', '')) > 50 else url.get('url', 'N/A')
+                        threat = url.get('threat', 'Unknown')
+                        status = url.get('status', 'Unknown')
+                        date_added = url.get('date_added', 'Unknown')
+                        if isinstance(date_added, str) and len(date_added) > 10:
+                            date_added = date_added[:10]
+                        
+                        url_data.append([url_str, threat, status, date_added])
+                    
+                    url_table = Table(url_data, colWidths=[2.5*inch, 1.5*inch, 1*inch, 1*inch])
+                    url_table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#8B0000')),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, 0), 9),
+                        ('FONTSIZE', (0, 1), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                        ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#ffe6e6')),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True),
+                    ]))
+                    
+                    elements.append(url_table)
+                    
+                    if url_count > 5:
+                        elements.append(Spacer(1, 5))
+                        elements.append(Paragraph(
+                            f"<i>... and {url_count - 5} more malicious URLs</i>",
+                            ParagraphStyle(
+                                name='MoreURLs',
+                                parent=self.styles['Normal'],
+                                fontSize=8,
+                                textColor=colors.grey,
+                                alignment=TA_CENTER
+                            )
+                        ))
+                    elements.append(Spacer(1, 10))
+            
+            # Breach Activity
+            breach_activity = darkweb_intel.get('breach_activity', {})
+            if breach_activity.get('found'):
+                elements.append(Paragraph("▸ Data Breach Activity", self.styles['CustomSubHeading']))
+                breach_count = breach_activity.get('breach_count', 0)
+                elements.append(Paragraph(
+                    f"💾 <b>{breach_count} data breach(es) associated with this IP</b>",
+                    ParagraphStyle(
+                        name='BreachWarning',
+                        parent=self.styles['Normal'],
+                        fontSize=11,
+                        textColor=colors.HexColor('#fd7e14'),
+                        fontName='Helvetica-Bold',
+                        spaceAfter=8
+                    )
+                ))
+                elements.append(Spacer(1, 10))
+            
+            # Data Sources
+            elements.append(Paragraph("📊 Data Sources", self.styles['CustomSubHeading']))
+            source_data = [
+                ['Source', 'Description'],
+                ['Tor Project', 'Official Tor exit node list'],
+                ['URLhaus (abuse.ch)', 'Malware URL repository'],
+                ['Public Threat Intel', 'Aggregated dark web intelligence'],
+            ]
+            
+            source_table = Table(source_data, colWidths=[2*inch, 4*inch])
+            source_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#6c3483')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#ebdef0')),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+            ]))
+            
+            elements.append(source_table)
             elements.append(Spacer(1, 20))
         
         # Footer

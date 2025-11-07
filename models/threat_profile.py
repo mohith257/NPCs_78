@@ -77,6 +77,9 @@ class ThreatProfile:
         self.malware_families = []
         self.campaign = None
         
+        # Dark Web Intelligence
+        self.darkweb_intelligence = {}
+        
     def add_source_data(self, source_name: str, data: Dict):
         """Add raw data from a threat intelligence source"""
         self.sources[source_name] = data
@@ -136,7 +139,8 @@ class ThreatProfile:
             'threat_actor': self.threat_actor,
             'threat_type': self.threat_type,
             'malware_families': self.malware_families,
-            'campaign': self.campaign
+            'campaign': self.campaign,
+            'darkweb_intelligence': self.darkweb_intelligence
         }
         
     def get_summary(self) -> Dict:
