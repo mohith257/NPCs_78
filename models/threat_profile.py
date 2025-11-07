@@ -71,6 +71,12 @@ class ThreatProfile:
         # MITRE ATT&CK Threat Intelligence
         self.mitre_intelligence = {}
         
+        # Additional Threat Actor Information (for APT tracking)
+        self.threat_actor = None
+        self.threat_type = None
+        self.malware_families = []
+        self.campaign = None
+        
     def add_source_data(self, source_name: str, data: Dict):
         """Add raw data from a threat intelligence source"""
         self.sources[source_name] = data
@@ -126,7 +132,11 @@ class ThreatProfile:
             'ports': self.ports,
             'services': self.services,
             'vulnerabilities': self.vulnerabilities,
-            'mitre_intelligence': self.mitre_intelligence
+            'mitre_intelligence': self.mitre_intelligence,
+            'threat_actor': self.threat_actor,
+            'threat_type': self.threat_type,
+            'malware_families': self.malware_families,
+            'campaign': self.campaign
         }
         
     def get_summary(self) -> Dict:

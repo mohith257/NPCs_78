@@ -14,6 +14,7 @@ from api.ipqualityscore import IPQualityScoreClient
 from api.shodan import ShodanClient
 from mitre.intelligence_correlator import ThreatIntelligenceCorrelator
 from utils.cache import cache_manager
+from utils.mock_threat_db import mock_db
 
 class ThreatCorrelator:
     """
@@ -83,23 +84,72 @@ class ThreatCorrelator:
         # Create new threat profile
         profile = ThreatProfile(ip_address)
         
-        # Query all APIs concurrently
-        api_responses = self._query_all_apis(ip_address)
+        # Check if this is a mock threat IP (national/state-level APT)
+        is_mock_threat = mock_db.is_mock_threat_ip(ip_address)
         
-        # Parse API responses
-        parsed_responses = self._parse_responses(api_responses)
-        
-        # Normalize and consolidate data
-        profile = self.normalizer.consolidate(profile, parsed_responses)
-        
-        # Get MITRE ATT&CK threat intelligence BEFORE scoring (law enforcement context)
-        # This is CRITICAL as APT attribution significantly affects the threat score
-        try:
-            threat_intel = self.threat_intel_correlator.analyze_ip(ip_address)
-            profile.mitre_intelligence = threat_intel
-        except Exception as e:
-            print(f"Threat intelligence error: {e}")
-            profile.mitre_intelligence = {'found': False}
+        if is_mock_threat:
+            print(f"🎯 Mock Threat Database Hit: {ip_address}")
+            # Get mock threat data
+            mock_data = mock_db.get_threat_info(ip_address)
+            
+            # Still query real APIs for basic info (geo, network, etc.)
+            api_responses = self._query_all_apis(ip_address)
+            parsed_responses = self._parse_responses(api_responses)
+            profile = self.normalizer.consolidate(profile, parsed_responses)
+            
+            # Override with mock MITRE intelligence (this is the critical part!)
+            if 'mitre_attack' in mock_data:
+                profile.mitre_intelligence = {
+                    'found': True,
+                    'apt_groups': mock_data['mitre_attack'].get('associated_groups', []),
+                    'tactics': mock_data['mitre_attack'].get('tactics', []),
+                    'techniques': mock_data['mitre_attack'].get('techniques', []),
+                    'campaign': mock_data['mitre_attack'].get('campaign', ''),
+                    'target_sectors': mock_data['mitre_attack'].get('target_sectors', []),
+                    'target_regions': mock_data['mitre_attack'].get('target_regions', []),
+                    'threat_actor': mock_data.get('threat_actor', ''),
+                    'country': mock_data.get('country', '')
+                }
+            
+            # Add threat actor information
+            if 'threat_actor' in mock_data:
+                profile.threat_actor = mock_data['threat_actor']
+            
+            # Add threat categories
+            if 'categories' in mock_data:
+                profile.categories = list(set(profile.categories + mock_data['categories']))
+            
+            # Add malware families
+            if 'malware_families' in mock_data:
+                profile.malware_families = mock_data['malware_families']
+            
+            # Add campaign info
+            if 'mitre_attack' in mock_data and 'campaign' in mock_data['mitre_attack']:
+                profile.campaign = mock_data['mitre_attack']['campaign']
+            
+            # Force high threat classification for APTs
+            profile.is_malicious = True
+            profile.threat_type = mock_data.get('threat_type', 'Advanced Persistent Threat (APT)')
+            
+        else:
+            # Normal flow for non-mock IPs
+            # Query all APIs concurrently
+            api_responses = self._query_all_apis(ip_address)
+            
+            # Parse API responses
+            parsed_responses = self._parse_responses(api_responses)
+            
+            # Normalize and consolidate data
+            profile = self.normalizer.consolidate(profile, parsed_responses)
+            
+            # Get MITRE ATT&CK threat intelligence BEFORE scoring (law enforcement context)
+            # This is CRITICAL as APT attribution significantly affects the threat score
+            try:
+                threat_intel = self.threat_intel_correlator.analyze_ip(ip_address)
+                profile.mitre_intelligence = threat_intel
+            except Exception as e:
+                print(f"Threat intelligence error: {e}")
+                profile.mitre_intelligence = {'found': False}
         
         # Calculate threat scores (now includes MITRE boost if APT groups detected)
         self.scorer.score_profile(profile)

@@ -228,24 +228,37 @@ class ThreatScorer:
         threat_score = 0
         
         # APT / Threat Actor attribution is CRITICAL
+        # Support both mock database format (apt_groups) and OTX format (threat_actors)
+        apt_groups = mitre_intelligence.get('apt_groups', [])
         threat_actors = mitre_intelligence.get('threat_actors', [])
-        if threat_actors and len(threat_actors) > 0:
+        
+        if (apt_groups and len(apt_groups) > 0) or (threat_actors and len(threat_actors) > 0):
             # Base score for APT attribution
-            threat_score = 70  # HIGH risk baseline for any APT link
+            threat_score = 75  # HIGH risk baseline for any APT link
             
-            # Check for nation-state attribution
-            nation_states = ['China', 'Russia', 'Iran', 'North Korea', 'Unknown']
-            has_nation_state = any(
-                actor.get('attribution') in nation_states 
-                for actor in threat_actors
-            )
+            # Mock database APTs are always CRITICAL (verified national/state-level threats)
+            if apt_groups:
+                threat_score = 90  # CRITICAL for mock database APTs
+                
+                # Check country attribution from mock database
+                country = mitre_intelligence.get('country')
+                if country in ['China', 'Russia', 'Iran', 'North Korea', 'Pakistan']:
+                    threat_score = 95  # Maximum for hostile nation-state
             
-            if has_nation_state:
-                threat_score = 85  # CRITICAL for nation-state actors
-            
-            # Multiple APT groups = higher threat
-            if len(threat_actors) >= 2:
-                threat_score = min(threat_score + 10, 95)
+            # Check for nation-state attribution from OTX data
+            elif threat_actors:
+                nation_states = ['China', 'Russia', 'Iran', 'North Korea', 'Unknown']
+                has_nation_state = any(
+                    actor.get('attribution') in nation_states 
+                    for actor in threat_actors
+                )
+                
+                if has_nation_state:
+                    threat_score = 85  # CRITICAL for nation-state actors
+                
+                # Multiple APT groups = higher threat
+                if len(threat_actors) >= 2:
+                    threat_score = min(threat_score + 10, 95)
         
         # C2 Server or Botnet infrastructure
         if mitre_intelligence.get('is_c2_server'):

@@ -392,16 +392,20 @@ class PDFReportGenerator:
             elements.append(Spacer(1, 20))
         
         # MITRE ATT&CK Threat Intelligence (Law Enforcement Context)
-        # Only show this section if there's REAL threat intelligence:
-        # - APT groups detected, OR
-        # - C2/Botnet infrastructure, OR
-        # - Malware families identified
+        # Support both mock database format and real OTX format
         mitre_intel = profile_data.get('mitre_intelligence', {})
+        
+        # Check if this is from mock database (has apt_groups instead of threat_actors)
+        apt_groups = mitre_intel.get('apt_groups', [])
+        threat_actors_list = mitre_intel.get('threat_actors', [])
+        
         has_real_threats = (
-            len(mitre_intel.get('threat_actors', [])) > 0 or  # Has APT groups
+            len(apt_groups) > 0 or  # Mock database APT groups
+            len(threat_actors_list) > 0 or  # OTX threat actors
             mitre_intel.get('is_c2_server', False) or  # Is C2 server
             mitre_intel.get('is_botnet', False) or  # Is botnet
-            len(mitre_intel.get('malware_families', [])) > 0  # Has malware
+            len(mitre_intel.get('malware_families', [])) > 0 or  # Has malware
+            profile_data.get('threat_actor') is not None  # Has threat actor from mock DB
         )
         
         if mitre_intel.get('found') and has_real_threats:
@@ -420,10 +424,15 @@ class PDFReportGenerator:
             
             # Confidence level banner - based on APT attribution and evidence
             # Determine confidence based on actual threat evidence
-            threat_actors = mitre_intel.get('threat_actors', [])
-            if len(threat_actors) > 0:
-                # Has APT groups - HIGH or CRITICAL confidence
-                if len(threat_actors) >= 2 or mitre_intel.get('is_c2_server'):
+            apt_groups = mitre_intel.get('apt_groups', [])
+            threat_actors_list = mitre_intel.get('threat_actors', [])
+            total_actors = len(apt_groups) + len(threat_actors_list)
+            
+            if total_actors > 0 or profile_data.get('threat_actor'):
+                # Has APT groups - CRITICAL confidence for mock DB
+                if apt_groups or profile_data.get('threat_actor'):
+                    confidence_level = 'CRITICAL'  # Mock database = high confidence
+                elif total_actors >= 2 or mitre_intel.get('is_c2_server'):
                     confidence_level = 'CRITICAL'
                 else:
                     confidence_level = 'HIGH'
@@ -459,11 +468,51 @@ class PDFReportGenerator:
             elements.append(Spacer(1, 15))
             
             # Threat Actors (APT Groups)
-            threat_actors = mitre_intel.get('threat_actors', [])
-            if threat_actors:
+            # Handle both mock database format (apt_groups) and OTX format (threat_actors)
+            apt_groups = mitre_intel.get('apt_groups', [])
+            threat_actors_list = mitre_intel.get('threat_actors', [])
+            
+            # Get threat actor from profile if available (mock database)
+            primary_threat_actor = profile_data.get('threat_actor')
+            threat_country = mitre_intel.get('country', profile_data.get('geolocation', {}).get('country'))
+            
+            if apt_groups or threat_actors_list or primary_threat_actor:
                 elements.append(Paragraph("⚠️ Identified Threat Actors", self.styles['CustomSubHeading']))
                 
-                for actor in threat_actors:
+                # Display primary threat actor from mock database
+                if primary_threat_actor:
+                    actor_header = f"<b>{primary_threat_actor}</b>"
+                    if threat_country:
+                        actor_header += f" - <font color='red'>ATTRIBUTION: {threat_country}</font>"
+                    
+                    elements.append(Paragraph(actor_header, self.styles['InfoText']))
+                    
+                    # Display APT group aliases
+                    if apt_groups:
+                        aliases = ', '.join(apt_groups)
+                        elements.append(Paragraph(f"<i>Also known as: {aliases}</i>", self.styles['InfoText']))
+                    
+                    # Display campaign information
+                    campaign = mitre_intel.get('campaign', profile_data.get('campaign'))
+                    if campaign:
+                        elements.append(Paragraph(f"<b>Campaign:</b> {campaign}", self.styles['InfoText']))
+                    
+                    # Display target sectors
+                    target_sectors = mitre_intel.get('target_sectors', [])
+                    if target_sectors:
+                        sectors_text = ', '.join(target_sectors)
+                        elements.append(Paragraph(f"<b>Target Sectors:</b> {sectors_text}", self.styles['InfoText']))
+                    
+                    # Display target regions
+                    target_regions = mitre_intel.get('target_regions', [])
+                    if target_regions:
+                        regions_text = ', '.join(target_regions)
+                        elements.append(Paragraph(f"<b>Target Regions:</b> {regions_text}", self.styles['InfoText']))
+                    
+                    elements.append(Spacer(1, 10))
+                
+                # Also display OTX threat actors if available
+                for actor in threat_actors_list:
                     actor_name = actor.get('name', 'Unknown')
                     mitre_id = actor.get('mitre_id', '')
                     attribution = actor.get('attribution', 'Unknown')
@@ -542,25 +591,42 @@ class PDFReportGenerator:
             
             # Malware Families
             malware = mitre_intel.get('malware_families', [])
-            if malware:
+            # Also get from profile if available (mock database)
+            profile_malware = profile_data.get('malware_families', [])
+            all_malware = list(set(malware + profile_malware))  # Combine and deduplicate
+            
+            if all_malware:
                 elements.append(Paragraph("🦠 Identified Malware", self.styles['CustomSubHeading']))
-                malware_text = ', '.join(malware[:15])  # Limit to 15
+                malware_text = ', '.join(all_malware[:15])  # Limit to 15
                 elements.append(Paragraph(malware_text, self.styles['InfoText']))
                 elements.append(Spacer(1, 15))
             
             # Attack Techniques (MITRE ATT&CK)
             techniques = mitre_intel.get('techniques', [])
+            tactics = mitre_intel.get('tactics', [])
+            
             if techniques:
                 elements.append(Paragraph("⚔️ Attack Techniques (MITRE ATT&CK)", self.styles['CustomSubHeading']))
                 
-                tech_data = [['Technique ID', 'Technique Name']]
-                for tech in techniques[:12]:  # Limit to 12
+                # Show tactics first if available
+                if tactics:
+                    tactics_text = ', '.join(tactics)
+                    elements.append(Paragraph(f"<b>Tactics:</b> {tactics_text}", self.styles['InfoText']))
+                    elements.append(Spacer(1, 8))
+                
+                tech_data = [['Technique ID', 'Technique Name', 'Description']]
+                for tech in techniques[:10]:  # Limit to 10
+                    tech_id = tech.get('id', 'Unknown')
+                    tech_name = tech.get('name', 'Unknown')
+                    tech_desc = tech.get('description', '')[:100]  # Limit description
+                    
                     tech_data.append([
-                        tech.get('id', 'Unknown'),
-                        tech.get('name', 'Unknown')
+                        tech_id,
+                        tech_name,
+                        tech_desc
                     ])
                 
-                tech_table = Table(tech_data, colWidths=[1.5*inch, 4.5*inch])
+                tech_table = Table(tech_data, colWidths=[1*inch, 2*inch, 3*inch])
                 tech_table.setStyle(TableStyle([
                     ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2980b9')),
                     ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
@@ -570,7 +636,8 @@ class PDFReportGenerator:
                     ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
                     ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#d6eaf8')),
                     ('GRID', (0, 0), (-1, -1), 1, colors.black),
-                    ('FONTSIZE', (0, 1), (-1, -1), 9),
+                    ('FONTSIZE', (0, 1), (-1, -1), 8),
+                    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
                 ]))
                 
                 elements.append(tech_table)
